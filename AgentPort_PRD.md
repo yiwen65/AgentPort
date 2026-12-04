@@ -1,17 +1,19 @@
 # AgentPort PRD
 
+产品版本 0.1.10。本地数据模型版本 22，与 SQLite 的 user_version 相同。
+
 ## AI 速读卡
 
-- 产品一句话：AgentPort 是 macOS/Linux 本地 AI CLI 工作台，用一个界面管理 Claude Code、Codex、Kimi Code 的持久会话与隔离 Worktree。
+- 产品一句话：AgentPort 是 macOS/Linux 本地 AI CLI 工作台，用一个界面管理 15 种适配器的持久会话与隔离 Worktree。14 种是命令行 Agent：Claude Code、Codex、Kimi Code、Qoder、Pi、Oh My Pi、OpenCode、Amp、Gemini CLI、Cline CLI、Kiro CLI、Cursor CLI、easy-pi、Grok Build。另一种是 Generic Shell。
 - 核心循环：添加项目 → 选择 Agent/Worktree → 启动任务 → 离开窗口 → 接收状态 → 回到原会话继续。
-- 目标平台：macOS 13+ Universal；Ubuntu 22.04/24.04 x86_64 正式支持；Fedora/Arch 提供社区验证构建与安装文档。
-- 硬约束：本地优先、关闭 GUI 不终止任务、默认不绕过 Agent 权限、Session 输入严格隔离、停止时清理完整进程组。
-- 推荐默认：Tauri 2 + Rust Session Host + xterm.js + SQLite；每个 Session 一个独立 Host 进程。
+- 目标平台：macOS 13+ Universal 与 Ubuntu 22.04/24.04 x86_64 `.deb` 正式支持。AppImage 是 Beta，当前 Release 不附带。Fedora/Arch 不再随 Release 发布。桌面安装包不含 Windows。
+- 硬约束：本地优先、关闭 GUI 不终止任务、界面默认不绕过 Agent 权限、Session 输入严格隔离、停止时清理完整进程组。密钥原值不进 SQLite。
+- 推荐默认：Tauri 2 + Rust Session Host + xterm.js + SQLite；每个 Session 一个独立 Host 进程。桌面 GUI、命令行、Sessions MCP 和手机都是可重连客户端。
+- 手机与远程：120 秒一次性二维码配对（256 位能力，不带 SSH 私钥）、用户自建 Relay（会话内容走端到端 Noise）、可选 SSH Bridge。手机客户端在 `mobile/`，是另一个 Tauri 应用，不打进桌面安装包。没有账号云，也没有账号同步。
+- 密钥：macOS 写应用数据目录里的 0600 文件；Linux 走 Secret Service。目录权限或 Secret Service 不可用时禁用保存，不另写一份明文。
 - 发挥空间：品牌视觉、主题风格、动效和空状态可以优化，但搜索、可访问性与状态解释的功能结果必须满足验收。
-- P0 验收：三种 Agent 均能启动；两个项目和同仓库 Worktree 可并行；退出 GUI 后继续运行；重开后完整重连。
-- 交付范围：本次必须实现 P0、P1、P2 并通过统一发布门槛；P3 明确不在本次范围。
+- 当前范围：桌面主循环、Sessions MCP、Project Manager Bot、手机配对、自建 Relay、SSH Bridge 和 macOS 应用内更新已经在产品里。Windows 桌面安装包、厂商账号云、商业许可门户和自动合并仍不做。
 - 最容易翻车：GUI 的 PATH 与交互 Shell 不一致、PTY/进程组残留、CLI 版本变化导致恢复或状态适配失效。
-- 超预期机会：恢复时间线、状态置信度、启动安全校验、Worktree 清洁度徽标。
 
 ## 第一章：产品概述
 
@@ -23,10 +25,10 @@ AgentPort 是一款跨平台本地 AI CLI 工作台，让开发者能够同时�
 
 | 功能 | 竞品 | 本产品 | 实现方式 |
 |---|---|---|---|
-| 桌面平台 | Unpeel 文档限定原生 macOS Apple silicon | macOS + Linux | 跨平台 GUI，共享 Rust Session Host；Linux P0 明确限定 Ubuntu LTS |
-| Kimi Code | Unpeel 当前支持矩阵未列出 Kimi Code | Kimi Code 一等支持 | 独立 Adapter，支持 `kimi`、Session ID 恢复和 Hook 能力探测 |
+| 桌面平台 | Unpeel 文档限定原生 macOS Apple silicon | macOS + Linux | 跨平台 GUI，共享 Rust Session Host；Linux 正式支持限定 Ubuntu LTS |
+| Kimi Code | Unpeel 当前支持矩阵未列出 Kimi Code | Kimi Code 与其余 13 种命令行 Agent 一等支持 | 独立 Adapter；`AgentType::ALL` 共 15 项，含 Generic Shell。恢复精度按当前 CLI 探测结果标注 |
 | 状态可信度 | Unpeel 展示 Busy/Done/Needs you | 每个状态同时标记来源与置信度 | 官方 Hook 为高置信度，PTY/进程状态为基础事实，启发式结果不得伪装成确定状态 |
-| 并行同仓库开发 | Unpeel 提供实验性 Worktree | 最小 Worktree 进入 P0 | 自动创建分支/目录；不做自动合并；删除前强制安全检查 |
+| 并行同仓库开发 | Unpeel 提供实验性 Worktree | Worktree 是当前产品的一部分 | 自动创建分支/目录；不做自动合并；删除前展示改动，确认后清理托管目录 |
 | 权限默认值 | 部分 Unpeel 内置预设使用跳过权限参数 | 默认沿用 CLI 原生确认 | 自动批准必须按预设显式开启并显示风险标识 |
 
 竞品依据：Unpeel Getting started <https://unpeel.com/docs/getting-started>、Supported agents <https://unpeel.com/docs/agents>、Worktrees <https://unpeel.com/docs/worktrees>。Kimi Code 已验证支持 macOS/Linux、`kimi` 入口和本地会话恢复：官方快速开始 <https://www.kimi.com/help/kimi-code/cli-getting-started>、Session 文档 <https://www.kimi.com/code/docs/en/kimi-code-cli/guides/sessions.html>。
@@ -43,35 +45,38 @@ AgentPort 是一款跨平台本地 AI CLI 工作台，让开发者能够同时�
 
 | 在范围内（及原因） | 明确排除在外（及原因） |
 |---|---|
-| 本机 Claude Code、Codex、Kimi Code CLI；这是验证多 Agent 工作台的最小适配面 | 内置模型账号、API Key 代购或代理；账号和费用仍由各 CLI 管理 |
-| macOS 13+ Universal 构建；覆盖 Apple silicon 与仍在使用的 Intel Mac | Windows、iOS、Android；会扩大 PTY、打包、通知和生命周期测试矩阵 |
-| Ubuntu 22.04/24.04 x86_64 的 `.deb`；为 Linux P0 提供可重复验收基线 | 宣称支持所有 Linux 发行版；WebKitGTK、通知和打包差异尚未逐一验证 |
-| Fedora 当前稳定版、Arch 发布快照的社区验证构建与安装文档；覆盖 P2 的 Linux 扩展目标 | 将社区验证等同于正式支持；发行版滚动更新仍可能造成兼容回归 |
-| 本地项目目录和 Git Worktree | SSH 主机、容器、WSL、云 Workspace；远程进程生命周期是另一类产品问题 |
-| 原始终端历史、Markdown 导出、诊断包 | 结构化推理、工具调用和 Diff 解析；不同 CLI 数据格式变化频繁 |
-| 系统通知和应用内状态 | 手机远程控制、云 Relay、账号同步；会引入服务端和加密运维范围 |
-| 单用户、本地数据、无遥测 | 团队协作、权限组织、商业 License 门户；不影响核心循环验证 |
-| 最小 Worktree 创建、进入、删除保护 | 自动 Merge、Rebase、冲突解决和 PR 创建；错误操作的代码风险过高 |
-| 恢复时间线、状态置信度详情、启动安全校验、Worktree 完成提醒 | Agent 之间自动委派或互相输入；需要独立权限与安全模型 |
-| macOS Keychain 与 Linux Secret Service 的可选敏感变量存储 | 明文 Secret 文件或 SQLite 回退；系统安全存储不可用时宁可禁用该能力 |
-| 项目/Session/终端搜索、主题字体、键盘导航、屏幕阅读器与减少动效 | 内置代码编辑器和 Diff Viewer；会偏离终端工作台定位 |
+| 15 种本机适配器：14 种命令行 Agent 加 Generic Shell。账号和费用仍由各 CLI 管理 | 内置模型账号、API Key 代购或代理 |
+| macOS 13+ Universal 构建；覆盖 Apple silicon 与 Intel Mac | Windows 桌面安装包；不进入 Release |
+| Ubuntu 22.04/24.04 x86_64 的 `.deb` | 宣称支持所有 Linux 发行版；WebKitGTK、通知和打包差异尚未逐一验证 |
+| AppImage 可作为 Beta 本地构建；当前 Release 不附带该产物 | 把 AppImage 或 Fedora/Arch 本地构建说成正式支持。这两类 Dockerfile 只留给本地构建 |
+| 本地项目目录、Git Worktree、Git Center 和项目文档查看 | 把任意 SSH 主机、容器、WSL 或云 Workspace 当作桌面 Session 的运行位置 |
+| 另一台已安装 AgentPort 的电脑：120 秒配对码，或手动 SSH。手机客户端另见第 3.9 节 | AgentPort 运营的云账号、账号同步，以及把手机应用打进桌面安装包 |
+| 用户自建 Relay 与可选 SSH Bridge。会话内容在端到端 Noise 内；Relay 看不到会话命令，但看得到连接元数据 | 把 Relay 写成已审计的托管云，或在未协商的情况下让 Relay 读取终端明文 |
+| Sessions MCP 与 Project Manager Bot。委派和记忆确认有单独边界，见第 3.10 节 | 默认让任意 Agent 往用户正在看的窗格里输入 |
+| 原生日志按需读取、Markdown/JSON 导出、脱敏诊断包、用户显式创建的 v2 备份 | 把 PTY 副本或正文索引当成第二事实源 |
+| 系统通知和应用内未读 | 商业 License 门户、团队组织和权限后台 |
+| Worktree 创建、进入、删除前展示改动；确认后清理托管目录 | 自动 Merge、Rebase、冲突解决和 PR 创建 |
+| 恢复时间线、状态置信度、启动安全校验、Worktree 清洁度徽标 | 把启发式状态显示成高置信度 |
+| macOS 应用数据目录中的 0600 密钥文件；Linux Secret Service。SQLite 只存 SecretRef | 明文回退，或把密钥原值写入 SQLite、日志、诊断包和前端状态。macOS 不再为新密钥访问登录钥匙串 |
+| 项目/Session/分支/终端搜索、主题字体、键盘导航、屏幕阅读器与减少动效 | 通用代码 IDE。项目文档可以预览和编辑原文；Git Center 可以看 diff。这不是完整编辑器 |
+| 桌面端 PolyForm Noncommercial 1.0.0；`mobile/` 为 GPL-3.0-only，允许商用 | 把整仓改成单一 MIT，或把 GPL 代码链进桌面 crate |
 
-推荐默认：首个公开版只对 macOS 与 Ubuntu LTS 承诺正式支持；Fedora/Arch 构建必须通过第十一章验收，但产品与文档始终标记为“社区验证”。AppImage 作为 Beta 分发物交付，不替代 `.deb` 的正式支持基线。
+正式支持只覆盖 macOS 13+ Universal 与 Ubuntu 22.04/24.04 x86_64 `.deb`。AppImage 保持 Beta，而且当前 Release 不附带。Fedora/Arch 不再随 Release 发布。macOS 应用内更新只服务已发布的 macOS 包；Linux 走包管理器。
 
 ### 1.4 约束分层
 
 | 硬约束 | 推荐默认 | 发挥空间 |
 |---|---|---|
 | GUI 关闭与 Session 停止是两个不同动作 | 每个 Session 使用独立 Host 进程和 Unix Domain Socket | 侧边栏密度、主题、动效和品牌语言 |
-| 默认不增加 `--yolo`、跳过审批或沙箱绕过参数 | 官方支持 Claude Code、Codex、Kimi Code；其他命令以 Generic Shell 运行 | Agent 图标、状态颜色和完成提示音 |
+| 界面新建 Session 的默认权限是各 CLI 的原生审批，不额外加跳过审批参数 | 15 种适配器都在同一注册表里；Pi、Amp、Generic Shell 没有 AgentPort 权限模式 | Agent 图标、状态颜色和完成提示音 |
 | Session 输入、输出、工作目录、环境必须严格隔离 | 工作树目录放在应用数据目录下，不污染主仓库 | 命令面板、拖拽排序、快捷启动细节 |
 | 停止 Session 必须终止完整进程组，并留下可恢复记录 | 元数据使用 SQLite，会话正文使用 Agent 原生日志 | 导出 Markdown 的版式和摘要文案 |
-| 删除 Worktree 前展示本地修改与关联 Session，确认后自动清理托管目录且不以 dirty/锁/引用阻止删除 | Ubuntu LTS 使用 `.deb`；Fedora/Arch 使用社区验证流程；AppImage 标记 Beta | 各发行版安装文档的呈现形式 |
-| 密钥不得写入 AgentPort 元数据、正文索引或诊断包；系统安全存储不可用时不得明文回退 | macOS Keychain、Linux Secret Service；实时尾部每 Host 上限 4 MiB | Secret 命名、分组和删除确认文案 |
+| 删除 Worktree 前展示本地修改与关联 Session，确认后自动清理托管目录，不以 dirty、锁或引用阻止删除 | Ubuntu LTS 使用 `.deb`；AppImage 标记 Beta 且当前 Release 不附带 | 安装文档的呈现形式 |
+| 密钥不得写入 AgentPort 元数据、正文索引或诊断包；macOS 目录权限不安全或 Linux Secret Service 不可用时不得明文回退 | macOS 为应用数据目录中的 0600 文件，Linux 为 Secret Service；实时尾部每 Host 上限 4 MiB | Secret 命名、分组和删除确认文案 |
 | Agent Adapter 必须做版本与能力探测，不能假定参数永远不变 | 启动时记录可执行文件绝对路径和版本 | 状态解释、恢复时间线的视觉表达 |
-| P0-P2 的搜索、诊断、恢复时间线、启动安全校验、主题和可访问性均为交付项 | 深色主题、系统字体、减少动效跟随系统 | 主题颜色、过渡动效和空状态插画 |
+| 搜索、诊断、恢复时间线、启动安全校验、主题和可访问性都是当前桌面产品的一部分 | 深色主题、系统字体、减少动效跟随系统 | 主题颜色、过渡动效和空状态插画 |
 
-本次交付硬边界：第九章前三个层级全部完成并通过第十、十一章验收后才可发布；第四层功能不得挤占本次实现时间。
+仍然不做的事见第九章：Windows 桌面安装包、厂商账号云、商业许可门户、自动合并，以及把 Relay 变成 AgentPort 自己的托管服务。
 
 ## 第二章：整体布局与导航
 
@@ -99,23 +104,21 @@ AgentPort 是一款跨平台本地 AI CLI 工作台，让开发者能够同时�
 
 ```text
 AgentPort
++-- 可重连客户端（桌面 GUI、agentport-cli、Sessions MCP、手机）
 +-- 项目
 |   +-- 主 Checkout Session
 |   +-- Worktree
-|       +-- Claude Code Session
-|       +-- Codex Session
-|       +-- Kimi Code Session
+|       +-- 任一已安装适配器的 Session
++-- 分屏工作区
++-- Git Center 与项目文档
 +-- 全局设置
-|   +-- Agent 适配器
-|   +-- 通知与日志
-|   +-- 外观与快捷键
+|   +-- Agent 适配器与角色
+|   +-- 外观、归档、备份、设备与手机配对
 +-- 诊断中心
-    +-- Host 列表
-    +-- CLI 能力探测
-    +-- 导出诊断包
++-- Bot 面板（Project Manager）
 ```
 
-该布局让高频操作集中在左侧“项目—任务”树，右侧保持完整终端，不加入代码编辑器、Diff 面板或聊天包装层。右侧检查信息使用抽屉而不是常驻第三栏，避免压缩 TUI 宽度。
+高频操作仍在左侧“项目—任务”树，右侧保持终端。工作区可以分屏，Git Center 和项目文档从顶栏打开，不把界面变成通用 IDE，也不加一层聊天包装。检查信息用抽屉，避免常驻第三栏压缩 TUI。
 
 ## 第三章：核心模块详细设计
 
@@ -130,6 +133,7 @@ AgentPort
 | ✓ Claude Code   /opt/homebrew/bin/claude   v2.x   〈重新检测〉 |
 | ✓ Codex         /usr/local/bin/codex       v0.x   〈重新检测〉 |
 | ✓ Kimi Code     ~/.local/bin/kimi          v1.x   〈重新检测〉 |
+| … 其余 11 种命令行 Agent 与 Generic Shell，按同一注册表探测 |
 | ! 自定义 PATH   GUI 未继承 ~/.zshrc              〈选择文件〉 |
 |                                                              |
 | 权限默认：沿用各 CLI 原生审批                     〈继续〉     |
@@ -176,8 +180,8 @@ AgentPort
 
 #### e) 待决问题
 
-1. 此处未解决：Claude Code 与 Codex 各版本可稳定使用的生命周期集成接口；实现时必须用官方文档和真实 CLI 做版本化验证。
-2. Kimi Code 当前处于旧 `kimi-cli` 向新 Kimi Code 演进阶段；只认 `kimi` 命令，不依赖旧 Python 包目录，并在能力探测中记录版本与支持参数。
+1. 各 CLI 的生命周期接口以当前安装版本的只读探测为准，不假定参数永远不变。未知能力先降级或阻止启动，不猜测。
+2. Kimi Code 只认 `kimi` 命令，不依赖旧 Python 包目录，并在能力探测中记录版本与支持参数。
 
 ### 第 3.2 节 项目、预设与启动
 
@@ -187,7 +191,7 @@ AgentPort
 +--------------------------------------------------+
 | 新建 Session                                     |
 | 项目        main-api (/Users/lin/dev/main-api)   |
-| Agent       (●) Claude  ( ) Codex  ( ) Kimi      |
+| Agent       已安装适配器（15 选 1，含 Generic Shell） |
 | 位置        (●) 主目录  ( ) 新 Worktree          |
 | 预设        安全默认                             |
 | 参数        --model sonnet                       |
@@ -231,8 +235,8 @@ AgentPort
 
 #### e) 待决问题
 
-1. 环境变量默认只保存名称并从启动环境继承；是否提供系统钥匙串/Secret Service 存储敏感值放到 P2。
-2. P0 不支持项目嵌套和 Workspace 文件；同一路径重复添加时直接聚焦已有项目。
+1. 普通环境变量默认只保存名称并从启动环境继承。敏感值走第 3.7 节：macOS 0600 文件或 Linux Secret Service，SQLite 只存引用。
+2. 不支持项目嵌套和 Workspace 文件；同一路径重复添加时直接聚焦已有项目。
 
 ### 第 3.3 节 持久 Session 与终端
 
@@ -335,7 +339,7 @@ CLI/Host 事件 -> Adapter 归一化 -> 状态机去抖 -> 写入状态历史 ->
 |---|---|---|---|
 | Working | 官方事件确认当前 Turn 执行中 | 彩色 Spinner + 高置信度来源 | 完成、等待输入、中断或退出 |
 | Needs input | 官方事件或确定的权限提示 | 高对比感叹号 + 通知 | 用户输入或 Session 退出 |
-| Idle | Turn 完成或输出静默；通常进程仍在（Claude、Codex、Kimi、Pi、Qoder 在官方 Hook/Adapter 确认主 Turn 完成后，持续 15 分钟无输入且无新的高置信度工作事件时自动停止；可安全验证已完成 Turn 的精确恢复会继承空闲计时。Shell 不依据 PTY 静默自动停止） | 空心圆；启发式时显示中置信度 | 新 Turn、退出或失联 |
+| Idle | Turn 完成或输出静默；通常进程仍在。Claude、Codex、Kimi、Pi、Qoder、easy-pi、Oh My Pi 在主 Turn 完成后，持续 15 分钟无输入且无新的工作事件时自动停止；可安全验证已完成 Turn 的精确恢复会继承这段计时。其余适配器，包括 Generic Shell，不因 PTY 静默自动停止 | 空心圆；启发式时显示中置信度 | 新 Turn、退出或失联 |
 | Exited | 进程退出 | 灰色圆 + 退出码 | 重启 |
 | Unknown | Adapter 无法解释当前状态 | 问号 + 原因 | 获取有效事件或重新探测 |
 | Unread | Session 出现单轮完成或请求批准且尚未确认 | 点徽标 | 用户选择或再次点击该 Session |
@@ -406,7 +410,7 @@ CLI/Host 事件 -> Adapter 归一化 -> 状态机去抖 -> 写入状态历史 ->
 
 #### e) 待决问题
 
-1. P0 基线固定为创建时的当前 HEAD；选择远程分支或指定 Base Ref 进入 P1。
+1. 新建 Worktree 的分支默认是 `agent/<任务名>`，可以选择 Base Ref，也可以复用已有分支。
 2. 使用系统 `git` CLI，不嵌入 libgit2，以保留用户现有凭据、过滤器和 Git 行为；所有命令参数必须以参数数组传递，禁止字符串拼接。
 
 ### 第 3.6 节 恢复时间线、搜索与诊断
@@ -491,7 +495,7 @@ Pi PTY 渲染路径
 | Agent       Kimi Code 1.x                                   |
 | 位置        agent/fix-login-timeout · clean                 |
 | 权限        自动批准                                        |
-| Secret      KIMI_API_KEY · macOS Keychain · 已解锁          |
+| Secret      KIMI_API_KEY · 本机 0600 文件 · 可用           |
 |                                                              |
 | 〈取消〉                                         〈启动〉      |
 +--------------------------------------------------------------+
@@ -502,20 +506,21 @@ Pi PTY 渲染路径
 ```text
 用户新增敏感变量
   -> 选择环境变量名
-  -> 写入 macOS Keychain 或 Linux Secret Service
-  -> SQLite 仅保存 Secret 引用
+  -> macOS 写入应用数据目录 secrets/（目录 0700，文件 0600，文件名是账户键的 SHA-256）
+  -> Linux 写入 Secret Service
+  -> SQLite 仅保存 SecretRef（变量名、后端、账户键），不保存原值
   -> 创建 Session 时读取 Secret 到受限内存
-  -> 仅注入目标 Agent 子进程环境
+  -> 只经环境变量注入目标 Agent 子进程，不写入 Host 配置
   -> 启动后立即清除临时缓冲
 
-失败路径 A：Linux Secret Service 不可用或被锁定
+失败路径 A：macOS 私有目录权限不是 0700/0600 或属主不符，或 Linux Secret Service 不可用、被锁定
   -> 禁用“保存 Secret”
   -> 允许继续使用用户 Shell 已存在的环境变量
-  -> 禁止回退到明文配置文件
+  -> 禁止再写一份明文配置
 
-失败路径 B：用户取消系统凭据授权
+失败路径 B：读取引用失败或用户取消 Linux 侧的系统授权
   -> 不启动依赖该 Secret 的 Session
-  -> 保留新建 Session 表单并提示重新授权或移除引用
+  -> 保留新建 Session 表单并提示重试或移除引用
 
 失败路径 C：诊断/日志检测到匹配 Secret 的字节序列
   -> 写盘前替换为固定掩码
@@ -527,20 +532,22 @@ Pi PTY 渲染路径
 | 名称 | 触发条件 | 视觉标识 | 退出条件 |
 |---|---|---|---|
 | 未配置 | 预设没有 Secret 引用 | 灰色“无敏感变量” | 新增引用 |
-| 已保存 | 系统安全存储写入成功 | 绿色 Keychain/Secret Service 标记 | 删除、锁定或失效 |
-| 已锁定 | 系统存储存在但当前不可读取 | 黄色锁图标 | 系统解锁或移除引用 |
-| 后端不可用 | Linux 无 Secret Service 或 D-Bus 不可达 | 红色“安全存储不可用” | 服务恢复 |
+| 已保存 | macOS 0600 文件或 Linux Secret Service 写入成功 | 绿色后端标记 | 删除或失效 |
+| 已锁定 | Linux Secret Service 存在但当前不可读 | 黄色锁图标 | 解锁或移除引用 |
+| 后端不可用 | macOS 目录权限不安全，或 Linux 无 Secret Service / D-Bus 不可达 | 红色“安全存储不可用” | 权限或服务恢复 |
 | 启动校验中 | 使用自动批准或 Secret | 启动按钮内加载动画，不显示二次确认弹窗 | 成功或失败 |
 | 脱敏告警 | 输出命中 Secret 指纹 | 诊断中心计数，不展示原值 | Session 归档或告警确认 |
 
 #### d) 依赖关系
 
-读取：Preset Secret 引用、系统凭据存储、权限模式、工作目录和 Git 状态。写入：系统安全存储、Secret 引用元数据和脱敏审计计数。Secret 原值只在启动瞬间从 Credential Broker 流向 Host 子进程环境，不经过前端、SQLite、日志和导出。
+读取：Preset 的 SecretRef、macOS 私有文件或 Linux Secret Service、权限模式、工作目录和 Git 状态。写入：对应后端和 SecretRef 元数据、脱敏审计计数。Secret 原值只在启动瞬间从 Credential Broker 流向 Host 子进程环境，不经过前端、SQLite、日志和导出。
+
+当前 macOS 后端是 `local_file`。枚举里仍保留 `macos_keychain`，只为读旧记录；新写入不再打开登录钥匙串，因此更换 App 不会再弹出钥匙串授权。旧钥匙串条目不会自动迁入私有文件，需要重新输入。Linux 后端仍是 Secret Service，经 keyring 访问。手动 SSH 的密码和私钥同样只放在应用数据目录的 0600 文件里。
 
 #### e) 待决问题
 
-1. 推荐 Rust Credential Broker 使用 keyring-core 和平台专用 Store；当前 keyring-rs 已将各平台 Store 拆分为独立 crate，实施前锁定版本并完成 macOS Keychain/Linux Secret Service 实机测试：<https://github.com/open-source-cooperative/keyring-rs>。
-2. Headless Linux 或未运行 Secret Service 的桌面环境不提供持久 Secret；用户仍可在启动 AgentPort 前通过 Shell 环境注入。
+1. Headless Linux 或未运行 Secret Service 的环境不提供持久 Secret；用户仍可在启动 AgentPort 前通过 Shell 环境注入。
+2. 若 Agent 或工具已经把密钥打进原生对话，显式创建的 v2 备份会按原文带走这段正文。备份入口必须说明这一点。AgentPort 不会为了备份主动去读密钥原值。
 
 ### 第 3.8 节 跨平台分发、主题与可访问性
 
@@ -556,9 +563,9 @@ Pi PTY 渲染路径
 | 屏幕阅读器    终端模式  ✓                                    |
 |                                                              |
 | 平台支持                                                   |
-| macOS 13 Universal  正式   Ubuntu 24.04  正式               |
-| Fedora 当前稳定版  社区验证 Arch 发布快照  社区验证         |
-| AppImage Beta       已安装依赖检查通过                       |
+| macOS 13 Universal  正式   Ubuntu 22.04/24.04  正式        |
+| AppImage            Beta，当前 Release 不附带              |
+| Fedora/Arch         仅本地构建，不随 Release 发布          |
 +--------------------------------------------------------------+
 ```
 
@@ -566,15 +573,15 @@ Pi PTY 渲染路径
 
 ```text
 发布流水线
-  -> 在目标 OS 原生 Runner 构建
-  -> macOS 签名/公证；Ubuntu 生成 deb；Linux 生成 AppImage Beta
-  -> 在干净 VM 执行安装、启动、PTY、IME、通知、卸载测试
-  -> 记录发行版/桌面环境/架构到 release manifest
-  -> 通过后发布对应支持标签
+  -> 同一个版本号覆盖桌面壳、前端和随包 sidecar
+  -> Release 只发布 macOS Universal `.dmg` 与 Ubuntu `.deb`
+  -> macOS 应用内更新读取匿名可访问的 latest.json；Linux 走包管理器
+  -> 没有 updater 私钥时，本地 macOS 打包跳过 updater 产物，这种 DMG 不能当更新源
+  -> 通过后才发布对应支持标签
 
-失败路径 A：Fedora/Arch 社区矩阵失败
-  -> 不阻塞 macOS/Ubuntu 正式版
-  -> 对失败构建标记“不兼容”，禁止发布社区验证徽标
+失败路径 A：把 Fedora、Arch 或 AppImage 误标成正式支持
+  -> 正式发布物里不包含它们
+  -> 本地脚本仍可构建，但文档必须保持 Beta 或“不随 Release 发布”
 
 失败路径 B：WebGL 终端渲染失败或驱动黑名单
   -> 自动降级 Canvas Renderer
@@ -589,9 +596,9 @@ Pi PTY 渲染路径
 
 | 名称 | 触发条件 | 视觉标识 | 退出条件 |
 |---|---|---|---|
-| 正式支持 | 发布矩阵全部通过 | 绿色“正式” | 当前版本出现阻断回归 |
-| 社区验证 | Fedora/Arch 指定快照通过 | 蓝色“社区验证” | 新快照未验证或失败 |
-| 未验证 | 未进入当次发布矩阵 | 灰色“未验证” | 完成测试 |
+| 正式支持 | macOS Universal 或 Ubuntu LTS `.deb` 通过发布 | 绿色“正式” | 当前版本出现阻断回归 |
+| Beta | AppImage 本地构建可用 | 标记 Beta | 不能把它写成正式安装包 |
+| 未随 Release 发布 | Fedora/Arch 或其他未进发布流水线的包 | 灰色“不在本次 Release” | 发布流水线真正纳入该产物 |
 | 渲染降级 | WebGL 初始化失败 | 设置页“Canvas 模式” | 用户重试并通过自检 |
 | 减少动效 | 系统或用户启用 | Spinner 保留、位移动画移除 | 关闭设置 |
 | 屏幕阅读器模式 | 用户启用或辅助技术被检测 | 终端无障碍树和状态朗读 | 关闭设置 |
@@ -602,8 +609,28 @@ Pi PTY 渲染路径
 
 #### e) 待决问题
 
-1. AppImage 对 WebKitGTK 和系统库的封装边界需要在实际构建中确认；若无法满足干净 VM 验收，仍需交付可复现的可行性报告，但不得发布不可用 Artifact。
-2. 屏幕阅读器 P2 验收限定项目树、状态、设置和 xterm.js 官方无障碍模式；完整 TUI 内部语义由各 Agent CLI 和终端控制序列决定。
+1. AppImage 对 WebKitGTK 和系统库的封装仍要在实际构建里确认。当前 Release 不附带 AppImage；构建失败就不要发布这个产物。
+2. 屏幕阅读器覆盖项目树、状态、设置和 xterm.js 官方无障碍模式；完整 TUI 内部语义由各 Agent CLI 和终端控制序列决定。
+
+### 第 3.9 节 手机、自建 Relay、SSH Bridge 与桌面多设备
+
+桌面安装包仍然只有 macOS 与 Ubuntu。手机客户端是 `mobile/` 里的另一个 Tauri 2 应用，许可证为 GPL-3.0-only，不打进桌面安装包。它用来连接已安装 AgentPort 的电脑；也可以作为通用 SSH/Mosh 终端，那种用法不要求目标安装 AgentPort。
+
+配对在「设置 → 手机配对」。二维码或配对链接在 120 秒内有效，只携带一次性的 256 位能力，不携带 SSH 私钥。授权前要核对验证码和设备名，已授权设备可以撤销。桌面顶栏也可以用同一类配对码，或用手动 SSH，把界面切到另一台已安装 AgentPort 的电脑。切走只断开控制端，不停止那台电脑上的 Session。设置面板始终管本机 App。
+
+自建 Relay 由用户部署，不是 AgentPort 的账号云。配对使用 `Noise_XXpsk0_25519_ChaChaPoly_BLAKE2s`，会话使用 `Noise_IK_25519_ChaChaPoly_BLAKE2s`，注册使用 `Noise_NK_25519_ChaChaPoly_BLAKE2s`。在端到端 Noise 路径上，终端内容和手机身份在 Noise 内，Relay 看不到会话命令；它仍能看到 IP、计算机公钥、邀请 ID、连接模式、时间和密文长度。握手完成后可以再协商只走 WSS/TLS 的模式，那种模式不再另加一层 Noise。公开 Relay 链接仍然要求 WSS。这套集成没有正式安全审计，不能写成已审计。
+
+SSH Bridge 是可选入口。随包二进制包括 `agentport-host`、`agentport-mcp`、`agentport-remote-bridge`、`agentport-mosh-attach` 和 `agentport-connector`。不安装 Bridge 就不监听该入口。
+
+明确不做：厂商账号云、账号同步、Windows 桌面安装包，以及把任意 SSH 主机或容器当成桌面产品的运行环境。
+
+### 第 3.10 节 Sessions MCP 与 Project Manager Bot
+
+`agentport-mcp` 用 stdio 暴露和界面同一套 Host：创建出来的 Session 仍是独立进程、同一条状态置信度和同一套进程组清理。它默认最多再委派 2 层，每个 MCP 进程同时最多 16 个仍在运行或创建中的 Session。它只能看见自己创建的 Session，看不见用户亲手打开的窗格。
+
+界面里新建 Session 默认沿用 CLI 原生审批。MCP 委派默认使用各适配器已经验证过的完全权限模式，因为无人值守的子任务停在审批上就无法继续；需要保留审批时必须显式传入 native。Pi、Amp 和 Generic Shell 没有这套权限模式，回执仍是 native。标题栏对放宽后的 Session 显示警示。
+
+`create_bot` 只能由用户自己的 Agent 调用。它创建一个普通 Session，再加上一份控制记录。管理 Agent 不限于 easy-pi；工具说明里的例子包括 Claude Code、Codex、Kimi Code、Pi 和 easy-pi。身份、任务和记忆写在数据目录的 `mcp/bots.json`，不进主 Session 表。记忆候选要在桌面确认后才成为已确认事实，Bot 不能自己晋升。写任务默认放进独立 Worktree。细节见 `docs/mcp.md`。
 
 ## 第四章：超越竞品的差异化功能
 
@@ -629,12 +656,12 @@ macOS / Ubuntu 启动
 相同项目、状态、恢复和导出语义
 ```
 
-4. 风险与应对：Linux 发行版碎片化可能导致 WebKitGTK 与通知差异；P0 固定 Ubuntu LTS 验收矩阵，其他发行版不做未经验证的承诺。
+4. 风险与应对：Linux 发行版碎片化可能导致 WebKitGTK 与通知差异。正式承诺只覆盖 Ubuntu 22.04/24.04 x86_64 `.deb`。AppImage 是 Beta，Fedora/Arch 不随 Release 发布。
 
 ### 第 4.2 节 Kimi Code 一等适配与能力探测
 
 1. 竞品为何没有这个功能：截至 2026-07-19，Unpeel 公开 Agent 矩阵未列 Kimi Code。结构性原因推断是每增加一个 CLI，都要维护启动、恢复、状态和配置兼容矩阵，而 Kimi Code 正处于快速演进期。
-2. 本产品如何实现：Adapter 不只保存启动命令，还记录版本、可用参数、精确恢复能力、Hook 能力和降级策略。Kimi 使用 `kimi --session <id>` 精确恢复；无法捕获 ID 时使用 `--continue` 并标记恢复精度。官方依据：命令参考 <https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html>。
+2. 本产品如何实现：同一注册表现在有 15 种适配器。Adapter 不只保存启动命令，还记录版本、可用参数、精确恢复能力、Hook 能力和降级策略。Kimi 在捕获到原生 Session ID 时精确恢复，否则降级为最近会话并标明精度。官方依据：命令参考 <https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html>。
 3. 交互流程：
 
 ```text
@@ -674,11 +701,11 @@ macOS / Ubuntu 启动
 
 ## 第五章：数据模型
 
-核心本地状态使用 JSONC 表达如下；实际持久化可映射为 SQLite 表，原始终端字节流不写入数据库。
+下面的 JSONC 只说明仍然成立的持久化概念，不是 schema 22 的完整表清单。实际版本号是 22。原始终端字节流不写入数据库。
 
 ```jsonc
 {
-  "version": 1, // 必填；顶层数据模型版本，初始值 1
+  "version": 22, // 必填；当前数据模型版本。SQLite user_version 与它相同
   "appId": "agentport.local", // 必填；本地应用数据命名空间
   "platform": "macos", // 必填；macos 或 linux
   "deliveryScope": "p0_p2", // 必填；本次正式交付范围，固定值 p0_p2
@@ -704,7 +731,7 @@ macOS / Ubuntu 启动
   "presetsById": { // 必填；以预设 ID 为键的对象，默认值: 安全内置预设
     "pre_kimi_safe": {
       "id": "pre_kimi_safe", // 必填；稳定预设 ID
-      "agentType": "kimi", // 必填；claude、codex、kimi 或 shell
+      "agentType": "kimi", // 必填；claude、codex、kimi、qoder、pi、omp、opencode、amp、gemini、cline、kiro_cli、cursor_agent、easy_pi、grok_build 或 shell
       "name": "Kimi 安全默认", // 必填；用户可见名称
       "executablePath": "/Users/lin/.local/bin/kimi", // 必填；已确认绝对路径
       "args": [], // 必填；参数数组，默认值: []
@@ -717,7 +744,7 @@ macOS / Ubuntu 启动
     "sec_kimi_api": {
       "id": "sec_kimi_api", // 必填；Secret 引用 ID
       "envName": "KIMI_API_KEY", // 必填；注入子进程的环境变量名
-      "backend": "macos_keychain", // 必填；macos_keychain 或 linux_secret_service
+      "backend": "local_file", // 必填；当前 macOS 为 local_file，Linux 为 linux_secret_service。macos_keychain 只保留给旧记录
       "service": "agentport", // 必填；系统安全存储服务命名空间
       "account": "pre_kimi_safe:KIMI_API_KEY", // 必填；不含原值的唯一账户键
       "updatedAt": "2026-07-19T09:55:00Z" // 必填；最近写入时间
@@ -785,7 +812,7 @@ macOS / Ubuntu 启动
 }
 ```
 
-设计决策：SQLite 只保存可查询元数据和有限状态事件；运行中终端使用 Host 内 4 MiB 有界尾部，结束后按需读取 Agent 原生日志，不另存 PTY 正文。用户明确创建 v2 备份时，可唯一绑定的原生 Session 正文会进入备份 ZIP，并由 Manifest 记录覆盖率。Host PID 不是 Session 身份，必须同时验证 Socket 握手中的 Session ID 和随机启动令牌。Secret 只保存系统安全存储引用，AgentPort 不会为备份主动读取凭据原值，原值也不进入 SQLite、前端状态、正文索引或诊断包；但若 Agent 或工具已将 Secret 输出到原生对话，它可能随用户显式创建的 v2 备份进入 ZIP。Worktree 与 Session 分离，使一个 Worktree 可以重启或顺序运行多个 Session。
+设计决策：SQLite 只保存可查询元数据和有限状态事件；运行中终端使用 Host 内 4 MiB 有界尾部，结束后按需读取 Agent 原生日志，不另存 PTY 正文，也不再创建 `output.log`。用户明确创建 v2 备份时，可唯一绑定的原生 Session 正文会进入备份 ZIP，并由 Manifest 记录覆盖率。Host PID 不是 Session 身份。协议版本是 2：Socket 握手必须同时带上 Session ID 和本次启动的随机令牌，否则关闭。Secret 只保存引用。macOS 原值在应用数据目录的 0600 文件里，Linux 原值在 Secret Service 里。AgentPort 不会为备份主动读取凭据原值，原值也不进入 SQLite、前端状态、正文索引或诊断包；但若 Agent 或工具已将 Secret 输出到原生对话，它可能随用户显式创建的 v2 备份进入 ZIP。Worktree 与 Session 分离，使一个 Worktree 可以重启或顺序运行多个 Session。数据目录在 macOS 是 `~/Library/Application Support/AgentPort`，在 Linux 是 `~/.local/share/agentport`，可用 `AGENTPORT_DATA_DIR` 覆盖。
 
 ## 第六章：技术架构
 
@@ -806,12 +833,11 @@ macOS / Ubuntu 启动
 +------------------------+------------------+  +-----------------------------------+
                          | PTY
 +------------------------v-------------------------------------------------------+
-| Agent Adapter：Claude Code | Codex | Kimi Code | Generic Shell                 |
-| 启动/恢复命令、Session ID、Hook 映射、版本能力与降级策略                       |
+| Agent Adapter：15 种，见第一章。启动/恢复命令、Session ID、Hook 映射与降级策略 |
 +--------------------------------------------------------------------------------+
                          |
 +------------------------v-------------------------------------------------------+
-| 本地数据：SQLite 元数据 + 诊断 + Worktree + Keychain/Secret Service             |
+| 本地数据：SQLite 元数据 + 诊断 + Worktree + macOS 0600 文件 / Linux Secret Service |
 | 会话正文：各 Agent 原生日志（常规按需只读；仅显式 v2 备份复制已验证来源）       |
 +--------------------------------------------------------------------------------+
 ```
@@ -826,16 +852,16 @@ macOS / Ubuntu 启动
 | SQLite + sqlx | 项目、Session、状态索引 | 单用户本地应用无需数据库服务，事务和迁移可审计 | 未知 |
 | serde | IPC 与持久化数据序列化 | Rust 类型可与协议版本绑定，减少手写解析 | 未知 |
 | tracing | 结构化诊断日志 | 可按 Session/Host 关联，不依赖云端遥测 | 未知 |
-| keyring-core + 平台 Store | macOS Keychain 与 Linux Secret Service | 只链接目标平台需要的安全存储后端；避免自建加密文件和主密钥恢复流程 | 未知 |
+| 平台密钥后端 | macOS 应用私有 0600 文件；Linux Secret Service（keyring） | macOS 不再打开登录钥匙串，避免更换 App 后反复弹出系统授权；不可用时禁用保存，不自建第二套明文 | 未知 |
 | Provider JSONL 流式解析 | 结束会话历史与搜索 | 直接使用 Agent 事实源，不产生第二份正文与索引 | 未知 |
 
 技术依据：Tauri 官方声明可由单代码库构建 Linux 与 macOS 应用，并列出了 Ubuntu/WebKitGTK 与 macOS 的前置条件：Tauri 官方站 <https://tauri.app/>、前置要求 <https://v2.tauri.app/start/prerequisites/>。xterm.js 官方定位为可连接 PTY 的终端前端，并支持 CJK、Emoji、IME 和可选 WebGL：<https://github.com/xtermjs/xterm.js/>。
 
-最大架构风险仍是“GUI、Host、Agent 三层生命周期错位”：GUI 认为 Session 已停止但子进程仍在运行，或重连到陈旧 Socket 后把输入发给错误进程。应对方式是每次启动生成随机 Host Token，Socket 握手校验 Session ID + Token；停止时先发送优雅中断，超时后终止整个进程组，再验证不存在后代进程；所有状态转换写入恢复账本。第二风险是 Linux Secret Service 和 WebKitGTK 的桌面环境差异：凭据后端不可用时禁用持久 Secret，渲染失败时降级 Canvas，不能改用明文 Secret 或跳过发行矩阵。
+最大架构风险仍是“GUI、Host、Agent 三层生命周期错位”：GUI 认为 Session 已停止但子进程仍在运行，或重连到陈旧 Socket 后把输入发给错误进程。应对方式是每次启动生成随机 Host Token，协议版本 2 的握手校验 Session ID + Token。Host 用 setsid 脱离启动它的窗口。用户点停止时，桌面和手机都传入 1500 毫秒。这段时间只用于 SIGINT；随后使用配置里的 SIGTERM 宽限，默认 2500 毫秒；再 SIGKILL，并核实进程组已经消失。配置默认是 SIGINT 1500 毫秒、SIGTERM 2500 毫秒。所有状态转换写入恢复账本。第二风险是 Linux Secret Service 和 WebKitGTK 的桌面环境差异：凭据后端不可用时禁用持久 Secret，渲染失败时降级 Canvas，不能改用明文 Secret。
 
-可替换技术原则：推荐 Tauri 2 + Rust Host + xterm.js。如果现有项目已经使用 Electron，可保留 Electron UI；如果已有可靠的 Rust GUI，也可替换 Tauri。原生日志解析器可随 Provider 格式演进，但不得以保存 PTY 副本或正文索引回退；凭据层可替换具体 crate，但必须落到 macOS Keychain/Linux Secret Service。不可改变的是：GUI 不拥有 Session 生命周期、PTY Host 可独立存活、每个输入必须绑定唯一 Session、实时输出内存有界、Secret 不明文持久化、生命周期逻辑在 macOS/Linux 共享。
+可替换技术原则：推荐 Tauri 2 + Rust Host + xterm.js。原生日志解析器可随 Provider 格式演进，但不得以保存 PTY 副本或正文索引回退。凭据层在 macOS 必须是属主专用的 0600 文件，在 Linux 必须是 Secret Service。不可改变的是：GUI 不拥有 Session 生命周期、PTY Host 可独立存活、每个输入必须绑定唯一 Session、实时输出内存有界、Secret 原值不进 SQLite、生命周期逻辑在 macOS/Linux 共享。
 
-发布架构：macOS 构建必须在 macOS Runner 完成 Universal 合并、签名和公证；Ubuntu `.deb` 在 Ubuntu LTS Runner 构建并进入正式回归；AppImage Beta、Fedora 当前稳定版和 Arch 发布快照分别在干净 VM 验证。每个 Release 必须生成 `release-manifest.json`，记录 OS、发行版快照、架构、WebKitGTK、Agent CLI 版本和验收结果。
+发布架构：一个 Release 只有一个版本。已发布产物是 macOS Universal `.dmg`（含 macOS 应用内更新）和 Ubuntu `.deb`。Fedora/Arch 与 AppImage 不在当前 Release 里。未做 Developer ID 签名或公证的构建要在安装说明里写明 Gatekeeper 限制，不能把 ad-hoc 签名说成公证。
 
 ## 第七章：交互细节
 
@@ -846,6 +872,9 @@ macOS / Ubuntu 启动
 | 分类 | 操作 | macOS | Linux | 备注 |
 |---|---|---|---|---|
 | Session | 新建 Session | `⌘N` | `Ctrl+Shift+N` | 在当前项目打开创建面板 |
+| Session | 向右 / 向下分屏 | `⌘D` / `⌘⇧D` | `Ctrl+Shift+E` / `Ctrl+Shift+O` | 分屏时直接选择 Agent |
+| Session | 最大化或还原当前分屏 | `⌘⇧⏎` | `Ctrl+Shift+X` | 只改视图，不停止 Session |
+| Session | 显示或隐藏侧栏 | `⌘B` | `Ctrl+B` | 不向 PTY 发送字符 |
 | Session | 切换到第 1-9 个可见 Session | `⌘1…9` | `Alt+1…9` | 不改变终端输入内容 |
 | Session | 重启并恢复 | `⌘⇧R` | `Ctrl+Shift+R` | 必须二次确认正在工作的 Session |
 | 导航 | 打开命令面板 | `⌘⇧P` | `Ctrl+Shift+P` | 搜索项目、Session 和操作 |
@@ -899,13 +928,13 @@ agent/fix-login-timeout · dirty
 
 | 视图 | 空状态文案 | CTA |
 |---|---|---|
-| 首次启动 | “连接你已经安装的 Claude Code、Codex 或 Kimi Code。” | “检测 Agent” |
+| 首次启动 | “连接你已经安装的命令行 Agent。” | “检测 Agent” |
 | 项目列表 | “添加一个代码目录，开始第一个持久 Session。” | “添加项目” |
 | 项目无 Session | “main-api 还没有运行中的任务。” | “新建 Session” |
 | Worktree 列表 | “并行任务可以使用独立分支，避免互相覆盖。” | “新建 Worktree” |
 | 历史/归档 | “完成的 Session 会出现在这里。” | “返回项目” |
 | 恢复时间线 | “离开期间没有新的完成、等待或异常事件。” | “查看全部 Session” |
-| Secret 设置 | “尚未保存敏感环境变量；也可以继续使用 Shell 环境。” | “保存到系统安全存储” |
+| Secret 设置 | “尚未保存敏感环境变量；也可以继续使用 Shell 环境。” | “保存到本机 0600 文件或 Secret Service” |
 | 搜索 | “没有匹配的项目、Session、分支或终端文本。” | “清除筛选” |
 
 ### 7.4 错误状态
@@ -917,7 +946,7 @@ agent/fix-login-timeout · dirty
 | Host 心跳丢失 | “连接已中断，正在确认 Agent 是否仍在运行。” | 自动重连；确认死亡后允许恢复 |
 | Worktree Dirty 删除 | “删除时将永久清理本地改动、被忽略文件与关联 Session。” | 确认删除；需保留时先提交或移出目录 |
 | 原生日志不可用 | “无法验证该 Session 的 Agent 原生日志。” | 检查 Provider 日志或导出仍可读取的来源 |
-| Secret Service/Keychain 不可用 | “系统安全存储不可用，AgentPort 不会改用明文保存。” | 解锁系统存储、使用 Shell 环境或移除引用 |
+| macOS 目录权限不安全，或 Linux Secret Service 不可用 | “安全存储不可用，AgentPort 不会改用明文保存。” | 修复目录权限、解锁 Secret Service、使用 Shell 环境或移除引用 |
 | 遗留日志占用空间 | “检测到旧版 output.log；不会自动删除。” | 在历史与存储中选择并二次确认清理 |
 
 ### 7.5 加载状态
@@ -940,9 +969,9 @@ agent/fix-login-timeout · dirty
 |---|---|---|---|
 | `.md` | 粘贴到 Issue、文档或另一 Agent | 完整规范化对话 | P0；直接流式读取 Agent 原生日志 |
 | `.json` | 机器处理、迁移或审计 | 完整规范化事件 | P0；保留原生事件 ID、Provider、角色与时间 |
-| `.zip` | 提交 Bug 或迁移诊断 | 无正文诊断 | P1；不含会话正文、环境变量值和模型凭据 |
+| `.zip` | 提交 Bug 或迁移诊断 | 无正文诊断 | 不含会话正文、环境变量值和模型凭据 |
 
-AgentPort 不再以 PTY 副本为事实源。Claude、Codex、Pi、Kimi、Qoder 的原生日志解析器必须先验证 Provider 根目录、Session ID 与可用的 CWD 绑定；Generic Shell 不提供结束后历史。
+AgentPort 不再以 PTY 副本为事实源。各命令行 Agent 的原生日志解析器必须先验证 Provider 根目录、Session ID 与可用的 CWD 绑定；无法唯一验证就明示不可用，不猜测候选文件。Generic Shell 不提供结束后历史。
 
 ### 8.2 输出文件结构
 
@@ -980,7 +1009,7 @@ agentport-export-2026-07-19/
 
 v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快照、AgentPort 管理的 Session 元数据，以及能按原生 Session ID（Provider 格式支持时同时校验 CWD）唯一定位的原生 Session 文件。旧 `output.log`、Worktree、导出物、诊断物和整个 Provider home 不进入备份。
 
-原生 Session 文件可能包含完整对话、工具调用和工具输出，也可能含提示词、源码、路径与其他敏感信息。备份 ZIP 不加密，产品必须在创建入口清晰提示这一点。AgentPort 不得为备份主动读取 macOS Keychain / Linux Secret Service 中的系统凭据原值；数据库中的 Secret 引用元数据不能被描述为凭据备份。若凭据值已出现在 Agent 原生对话或工具输出中，则会按原生正文原样进入 ZIP，入口必须明确提示。
+原生 Session 文件可能包含完整对话、工具调用和工具输出，也可能含提示词、源码、路径与其他敏感信息。备份 ZIP 不加密，产品必须在创建入口清晰提示这一点。AgentPort 不得为备份主动读取 macOS 0600 文件或 Linux Secret Service 中的凭据原值；数据库中的 Secret 引用元数据不能被描述为凭据备份。若凭据值已出现在 Agent 原生对话或工具输出中，则会按原生正文原样进入 ZIP，入口必须明确提示。
 
 每个 v2 Manifest 必须携带 `nativeCoverage`（`total/captured/missing/ambiguous/unsupported`）。`missing=0 && ambiguous=0` 才能显示“受支持 Session 覆盖完整”；否则备份虽可通过文件完整性校验，也必须显示“原生覆盖不完整”与具体计数。v1 读取兼容保留，但 UI 必须标记为不含原生正文合同的旧版备份。
 
@@ -988,12 +1017,12 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 
 ## 第九章：开发优先级
 
-本次版本的发布门槛覆盖前三个层级：必须按顺序完成并通过验收；第四层仅保留未来方向，不进入当前开发排期。
+0.1.10 已经包含原来的桌面主循环。下面前三层描述这套主循环里什么算没有就不可用、什么算连续体验、什么算值得推荐。它们不是一份尚未开工的排期。原先放在第四层、现在已经落地的能力单列在后面；仍然不做的事也单列。
 
 ### P0 - 没有这个，产品根本无法使用。交付标准：功能可用，不需要完美
 
 - macOS 13+ Universal 与 Ubuntu 22.04/24.04 x86_64 `.deb` 的可安装构建。
-- Claude Code、Codex、Kimi Code 三个官方 Adapter，以及 Generic Shell 降级入口。
+- 15 种适配器：14 种命令行 Agent，以及 Generic Shell。
 - CLI 路径/版本/能力探测，GUI PATH 不一致时可手动修复。
 - 添加项目、创建/切换/重命名/停止/重启 Session。
 - 独立 Host + PTY + 4 MiB 有界内存尾部；关闭 GUI 后 Session 继续；重开后重新连接。
@@ -1005,31 +1034,36 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 
 ### P1 - 没有这个，用户第一次体验后不会回来。交付标准：功能完整，体验有连续性
 
-- 三个 Agent 的精确 Session ID 捕获与恢复测试矩阵。
+- 15 种适配器的 Session ID 捕获与恢复测试矩阵。捕获不到 ID 时必须标明降级，不能装成精确恢复。
 - macOS/Linux 系统通知、通知权限诊断和状态历史。
 - 项目/Session 搜索、命令面板、终端历史搜索。
 - Worktree 采用已有分支、指定 Base Ref、归档后的安全清理。
 - 脱敏诊断 ZIP 和一键复制诊断摘要。
-- 应用签名、macOS 公证、版本化数据库迁移和崩溃恢复测试。
+- 版本化数据库迁移和崩溃恢复测试。发布说明必须区分已公证的构建和只有 ad-hoc 签名的构建。
 
 ### P2 - 有了这个，用户会把产品推荐给别人。交付标准：稳定且有辨识度
 
 - 恢复时间线、状态置信度详情、离开期间摘要与事件定位。
 - 自动批准/敏感变量 Session 的无弹窗启动安全校验。
-- Fedora 当前稳定版与 Arch 发布快照的社区验证构建、安装文档和发布 manifest。
-- Linux AppImage Beta 构建与干净 VM 可行性验收；只有通过时才发布 Artifact。
-- Linux Secret Service/macOS Keychain 的可选敏感环境变量存储，系统后端不可用时禁用持久化。
+- macOS 0600 文件与 Linux Secret Service 的敏感环境变量存储；后端不可用时禁用持久化。
 - Worktree 清洁度提醒、任务完成后的未提交状态提示。
-- 项目/Session/分支/终端全文搜索和可重建索引。
+- 项目、Session、分支和终端搜索。会话正文按需扫描原生日志，不重建正文索引。
 - 主题、字体、WebGL/Canvas 降级、键盘导航、减少动效和屏幕阅读器验收。
 
-### P3 - 有了这个，一部分用户会付费或强烈倡导。交付标准：精致且有完整文档
+### 已经进入当前版本、不再算作未排期
 
-- Sessions MCP 或受控父子 Agent 委派；必须另立安全 PRD。
-- Browser MCP；必须另立浏览器隔离与域名策略 PRD。
-- SSH/远程主机 Session、远程控制和多设备同步。
-- Windows 支持、团队策略、商业 License 与自动更新渠道。
-- 插件化第三方 Agent Adapter SDK。
+- Sessions MCP，以及 Project Manager Bot。边界见第 3.10 节和 `docs/mcp.md`。
+- 120 秒配对、用户自建 Relay、可选 SSH Bridge，以及桌面在多台已安装 AgentPort 的电脑之间切换。
+- macOS 应用内更新。Linux 不走这条更新通道。
+
+### 仍然不做
+
+- Windows 桌面安装包，以及把手机客户端打进桌面安装包。
+- 厂商账号云、账号同步、团队权限后台和商业 License 门户。
+- 自动 Merge、Rebase、冲突解决和代为创建 PR。
+- Browser MCP。仓库里没有这条产品能力。
+- 对外的第三方 Agent Adapter SDK。新适配器现在加在同一份 `AgentType::ALL` 注册表里。
+- 把 Fedora、Arch 或 AppImage 标成正式支持。
 
 ## 第十章：性能指标
 
@@ -1042,7 +1076,7 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 | 本地键盘输入回显 | P95 ≤ 50 ms | keydown 到 xterm.js 对应字符 paint | > 100 ms |
 | 状态通知延迟 | Hook 到 UI P95 ≤ 300 ms；系统通知 ≤ 700 ms | Hook 时间戳与 UI/通知时间戳对比 | UI > 800 ms；通知 > 1.5 s |
 | 输出吞吐 | 持续 1 MiB/s，连续 60 s，无单次主线程阻塞 > 100 ms | 固定测试程序向 PTY 输出 60 MiB | 丢字节或阻塞 > 250 ms |
-| 日志一致性 | 100% 字节顺序一致 | 测试流 SHA-256 与落盘解码前字节流比对 | 任意丢失、重复或重排 |
+| 实时尾部顺序 | 100% 字节顺序一致 | 测试流 SHA-256 与 Host 内存尾部保留的字节比对 | 任意丢失、重复或重排 |
 | 20 个在线 Session 的侧边栏刷新 | P95 ≤ 100 ms | 注入并发状态事件并记录提交到 paint | > 250 ms |
 | GUI 空闲内存 | ≤ 250 MiB | 稳定 10 分钟后读取 RSS | > 400 MiB |
 | 单 Host 空闲内存 | ≤ 35 MiB | 空 Shell Session 稳定 10 分钟后读取 RSS | > 60 MiB |
@@ -1054,23 +1088,23 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 | 恢复时间线生成 | 100 个关闭期事件 P95 ≤ 300 ms | 写入固定事件后重开 GUI，记录摘要完成时间 | > 800 ms |
 | 全局搜索首批结果 | 500 MiB 原生日志返回首批结果且无正文缓存 | 固定关键词查询并检查结果 ID、RSS 与 SQLite/磁盘 | 创建正文索引或无界内存增长 |
 | AgentPort 正文磁盘占用 | 新 Session 为 0 | 连续运行并扫描 `sessions/` 与 SQLite FTS/分块表 | 任意新 `output.log` 或正文缓存 |
-| Secret 读取与注入 | P95 ≤ 300 ms；AgentPort 边界泄漏命中 0 次 | Keychain/Secret Service 读取到 Host spawn，扫描前端/SQLite/诊断包 | > 1 s 或 AgentPort 持久层出现明文 |
+| Secret 读取与注入 | P95 ≤ 300 ms；AgentPort 边界泄漏命中 0 次 | macOS 0600 文件或 Linux Secret Service 读取到 Host spawn，扫描前端、SQLite 和诊断包 | > 1 s 或 AgentPort 持久层出现明文 |
 | 诊断 ZIP 导出 | 会话正文条目为 0 | 固定状态集导出并校验 Manifest 与 ZIP 清单 | 包含 terminal/transcript 正文或残留临时包 |
 | 可访问性键盘路径 | 12 条关键路径 100% 无鼠标完成 | macOS VoiceOver、Linux Orca + 键盘人工脚本 | 任意关键路径阻断 |
 | 文本对比度 | 普通文本 ≥ 4.5:1；大文本 ≥ 3:1 | 对全部主题运行自动对比度扫描 | 任一核心状态低于阈值 |
-| 跨平台发布矩阵 | macOS、Ubuntu 正式矩阵 100%；Fedora/Arch 社区矩阵 100% 才标记通过 | 干净 VM 安装/PTY/IME/通知/卸载测试 | 正式矩阵任一失败或错误标记社区支持 |
+| 跨平台发布矩阵 | macOS Universal 与 Ubuntu `.deb` 正式矩阵通过 | 干净环境安装、PTY、IME、通知和卸载测试 | 正式矩阵任一失败，或把 Fedora/Arch/AppImage 标成正式支持 |
 
 ## 第十一章：开发者交接说明
 
 ### a) 实现顺序建议
 
-你应按三个交付波次实现，但全部波次都属于本次发布：
+0.1.10 的桌面主循环、MCP、Project Manager Bot 和手机通道都已经在仓库里。后续改动沿用同一条顺序，不把界面主题放在 Host 生命周期前面：
 
-1. 核心可用波次：先构建“Rust Session Host + PTY + 追加日志 + 本地 Socket”的无 UI 垂直切片；再实现最小 Tauri/xterm.js attach 客户端、SQLite 生命周期、三个 Agent Adapter、项目/预设和最小 Worktree。
-2. 连续体验波次：完成精确恢复矩阵、系统通知、状态历史、搜索入口、指定 Base Ref、诊断 ZIP、数据库迁移、签名公证和崩溃回归。
-3. 可推荐体验波次：完成恢复时间线、启动安全校验、系统凭据存储、全文索引、Worktree 提醒、主题/字体/渲染降级、可访问性以及 Fedora/Arch/AppImage 发布矩阵。
+1. 先保住“Rust Session Host + PTY + 4 MiB 内存尾部 + 本地 Socket”。GUI、命令行、MCP 和手机都只是可重连客户端。
+2. 再改恢复、通知、搜索、Worktree、诊断 ZIP、数据库迁移和崩溃回归。恢复必须标明精度。
+3. 密钥、时间线、主题、可访问性和发布说明放在主循环之后。正式发布物仍只有 macOS Universal 与 Ubuntu `.deb`。
 
-不要先做完整主题或设置页；没有经过强杀和重连验证的终端 UI 不算完成核心能力。也不要在第一波次结束后宣布发布完成，第三波次通过第十章指标才达到本次范围。
+没有经过强杀和重连验证的终端 UI 不算完成核心能力。
 
 ### b) 最可能导致返工的三个决策
 
@@ -1086,14 +1120,14 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 
 3. Linux 支持范围
    - 决策：首版宣称全部 Linux，还是限定 Ubuntu LTS。
-   - 安全默认：只对 Ubuntu 22.04/24.04 x86_64 `.deb` 做正式承诺；Fedora/Arch/AppImage 必须实现和验收，但标记社区或 Beta。
-   - 改变信号：Fedora/Arch/Wayland CI 与人工回归连续两个版本全部通过，且安装依赖可明确文档化，才可升级支持等级。
+   - 安全默认：只对 Ubuntu 22.04/24.04 x86_64 `.deb` 做正式承诺。AppImage 是 Beta，而且当前 Release 不附带。Fedora/Arch 不随 Release 发布。
+   - 改变信号：某一发行版进入发布流水线，并且安装、PTY、通知和卸载都在干净环境通过，才可以把它写成正式支持。
 
 ### c) 哪里要严格，哪里可以灵活
 
 | PRD 部分 | 类型 | 对你的要求 |
 |---|---|---|
-| 第一章范围、平台和隐私 | 约束 | 不得擅自加入云端、账号、Windows、移动端或默认权限绕过 |
+| 第一章范围、平台和隐私 | 约束 | 不得把自建 Relay 改成账号云，不得加入 Windows 桌面安装包，也不得把界面默认改成跳过审批 |
 | 第二章布局 | 建议 | 可以调整宽度和组件层级，但必须保留项目树 + 主终端的高频结构 |
 | 第三章生命周期、输入隔离、Worktree、Secret 和发布矩阵 | 约束 | 必须按状态机和失败路径实现并测试 |
 | 第四章差异化呈现 | 建议 | 可以优化文案和详情入口，不得伪造状态确定性 |
@@ -1101,25 +1135,27 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 | 第六章具体库 | 建议 | 可替换技术栈，但 GUI 不拥有 Agent 进程这一不变量必须保留 |
 | 第七章视觉与微交互 | 建议 | 可以提升设计品质；终端快捷键优先级和危险操作确认是约束 |
 | 第八章脱敏和导出原子性 | 约束 | 导出失败不得破坏源数据，默认不得泄漏密钥 |
-| 第九、十章全部交付层级与验收指标 | 约束 | 必须完成前三层；不得用体验功能替代核心可靠性，不得删除量化测试 |
+| 第九、十章范围与验收指标 | 约束 | 已落地的 MCP、Bot、配对和 macOS 更新保持各自边界；不得用体验功能替代核心可靠性，不得删除量化测试 |
 
 ### d) 已知的未知项
 
-1. 此处未解决：Claude Code、Codex 当前各版本最稳定的 Session ID 和生命周期事件接口；编码前必须核对官方文档并建立真实二进制夹具。
-2. Kimi Code 正从旧 CLI 形态迁移到新 Kimi Code；官方 GitHub 已提示项目演进。Adapter 必须以运行时能力探测为事实，不读取未承诺稳定的内部文件结构。
-3. 此处未解决：Tauri WebKitGTK 在不同 Wayland 合成器下的 IME、剪贴板和 GPU 渲染一致性；Ubuntu 两个 LTS 版本需实机验证。
-4. 此处未解决：AppImage 能否在目标发行版中可靠携带或复用 WebKitGTK 依赖；本次必须完成构建和干净 VM 可行性验收，失败时交付报告并停止发布该 Artifact，Flatpak 仍不在范围。
-5. 此处未解决：Claude/Codex/Kimi 的 Hook 配置能否做到完全 Session 级隔离；若不能，P0 使用可撤销的用户授权或降级状态，不得静默修改全局配置。
-6. 此处未解决：部分 Linux 桌面没有可用或已解锁的 Secret Service；本次不实现明文/自建加密文件回退，只允许 Shell 环境注入。
+1. 各 CLI 的 Session ID 和生命周期事件以当前安装版本的探测结果为准。探测不到就降级或阻止启动，不读取未承诺稳定的内部文件结构。
+2. WebKitGTK 在不同 Wayland 合成器下的 IME、剪贴板和 GPU 行为仍要以 Ubuntu 两个 LTS 的实机为准。
+3. AppImage 当前不随 Release 发布。本地构建若不能在目标环境运行，就不要把该产物发布出去。Flatpak 不在范围。
+4. Hook 集成不得静默覆盖用户现有全局配置。做不到 Session 级隔离时，降级并显示置信度。
+5. 部分 Linux 桌面没有可用或已解锁的 Secret Service。这种情况禁用持久 Secret，不另写明文文件；用户仍可用 Shell 环境注入。
+6. 自建 Relay 的 Noise 集成没有正式安全审计。文档和界面都不得把它写成已审计。
 
 ### e) 验收剧本
 
-验收剧本 1：在 macOS 13+ Universal、Ubuntu 22.04/24.04 干净 VM 安装正式包，并在 Fedora 当前稳定版、Arch 发布快照验证社区/AppImage 构建；应完成启动、中文 IME、剪贴板、通知和卸载。再仅用键盘及 VoiceOver/Orca 完成添加项目、启动 Session、搜索和停止，并验证深浅主题与减少动效。用 release manifest、CI Artifact、录屏和无障碍检查报告验证。
+验收剧本 1：在 macOS 13+ Universal 和 Ubuntu 22.04/24.04 干净环境安装正式包，完成启动、中文 IME、剪贴板、通知和卸载。再仅用键盘及 VoiceOver/Orca 完成添加项目、启动 Session、搜索和停止，并验证深浅主题与减少动效。Fedora、Arch 和 AppImage 不作为正式包验收。
 
 验收剧本 2：在两个项目分别启动 Claude Code、Codex 和 Kimi Code，向三者发送持续 2 分钟输出的任务，然后强制结束 GUI 进程；应看到三个 Host 和 Agent 仍在运行。重新打开 GUI 后应恢复可输入终端、展示最多 4 MiB 实时尾部，并收到离开期间摘要；应用数据目录不得出现新 `output.log`。用进程树、Host 心跳、状态历史和磁盘扫描验证。
 
-验收剧本 3：分别在三个官方 Agent 完成一次 Prompt，记录捕获的原生 Session ID，停止 Host 后点击“重启并恢复”；支持精确恢复的版本必须使用同一 ID，降级版本必须明确显示恢复精度。随后搜索一个只存在于已关闭 Session 的关键词，应从 Agent 原生日志返回规范化事件 ID；SQLite 与应用数据目录不得新增正文索引。用 Session 元数据、启动审计、搜索结果和原生日志 Hash 验证。
+验收剧本 3：分别在 Claude Code、Codex 和 Kimi Code 完成一次 Prompt，记录捕获的原生 Session ID，停止 Host 后点击“重启并恢复”；支持精确恢复的版本必须使用同一 ID，降级版本必须明确显示恢复精度。随后搜索一个只存在于已关闭 Session 的关键词，应从 Agent 原生日志返回结果；SQLite 与应用数据目录不得新增正文索引。
 
-验收剧本 4：在 Git 项目从指定 Base Ref 创建 `agent/fix-login-timeout` Worktree 并启动 Codex，修改一个文件但不提交；Session 完成时应显示“结果尚未提交”，删除必须被阻止。提交或恢复文件后重试，应从 `git worktree list --porcelain` 消失，主 Checkout 文件不变。用通知截图、`git status`、Worktree 列表和文件 Hash 验证。
+验收剧本 4：在 Git 项目从指定 Base Ref 创建 `agent/fix-login-timeout` Worktree 并启动 Codex，修改一个文件但不提交。Session 完成时应显示结果尚未提交。确认删除后，托管目录和关联 Session 被清理，主 Checkout 不变。未确认时不得删除。用 `git status`、Worktree 列表和文件内容验证。
 
-验收剧本 5：分别将测试 Secret 写入 macOS Keychain 和 Linux Secret Service，从新建 Session 表单直接启动 Kimi Session，过程中不得显示二次风险确认弹窗；Agent 应能读取变量，但 AgentPort 前端状态、SQLite、进程参数、正文索引和诊断 ZIP 中都不得出现原值。Agent 原生日志按 Provider 自身策略单独审计。锁定 Secret Service 后启动必须被阻止且不写明文回退。最后停止一个含三个子进程的 Session，5 秒内全部 PID 消失，持续大输出期间不得创建 `output.log`。用系统凭据条目、应用数据扫描、ZIP 清单、PGID/PID 树和磁盘统计验证。
+验收剧本 5：在 macOS 把测试 Secret 写入应用数据目录的 0600 文件，在 Linux 写入 Secret Service，然后直接启动 Kimi Session，过程中不得显示二次风险确认弹窗。Agent 应能读取变量，但 AgentPort 前端状态、SQLite、进程参数、正文索引和诊断 ZIP 中都不得出现原值。macOS 目录权限不安全，或 Linux Secret Service 被锁定时，保存或依赖该 Secret 的启动必须停住，并且不写明文回退。最后停止一个含三个子进程的 Session，进程组消失，持续大输出期间不得创建 `output.log`。
+
+验收剧本 6：生成一次配对二维码，确认它在 120 秒内过期，内容是 256 位一次性能力，不含 SSH 私钥。自建 Relay 上的端到端会话使用 Noise，Relay 进程看不到会话命令。不安装 SSH Bridge 时，不监听该入口。手机应用仍是 `mobile/` 里的独立 Tauri 应用。
