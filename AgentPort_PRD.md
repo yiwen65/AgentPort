@@ -12,7 +12,7 @@
 - 手机与远程：120 秒一次性二维码配对（256 位能力，不带 SSH 私钥）、用户自建 Relay（会话内容走端到端 Noise）、可选 SSH Bridge。手机客户端在 `mobile/`，是另一个 Tauri 应用，不打进桌面安装包。没有账号云，也没有账号同步。
 - 密钥：macOS 写应用数据目录里的 0600 文件；Linux 走 Secret Service。目录权限或 Secret Service 不可用时禁用保存，不另写一份明文。
 - 发挥空间：品牌视觉、主题风格、动效和空状态可以优化，但搜索、可访问性与状态解释的功能结果必须满足验收。
-- 当前范围：桌面主循环、Sessions MCP、原生 Bot、手机配对、自建 Relay、SSH Bridge 和 macOS 应用内更新已经在产品里。Windows 桌面安装包、厂商账号云、商业许可门户和自动合并仍不做。
+- 当前范围：桌面主循环、Sessions MCP、Project Manager Bot、手机配对、自建 Relay、SSH Bridge 和 macOS 应用内更新已经在产品里。Windows 桌面安装包、厂商账号云、商业许可门户和自动合并仍不做。
 - 最容易翻车：GUI 的 PATH 与交互 Shell 不一致、PTY/进程组残留、CLI 版本变化导致恢复或状态适配失效。
 
 ## 第一章：产品概述
@@ -52,7 +52,7 @@ AgentPort 是一款跨平台本地 AI CLI 工作台，让开发者能够同时�
 | 本地项目目录、Git Worktree、Git Center 和项目文档查看 | 把任意 SSH 主机、容器、WSL 或云 Workspace 当作桌面 Session 的运行位置 |
 | 另一台已安装 AgentPort 的电脑：120 秒配对码，或手动 SSH。手机客户端另见第 3.9 节 | AgentPort 运营的云账号、账号同步，以及把手机应用打进桌面安装包 |
 | 用户自建 Relay 与可选 SSH Bridge。会话内容在端到端 Noise 内；Relay 看不到会话命令，但看得到连接元数据 | 把 Relay 写成已审计的托管云，或在未协商的情况下让 Relay 读取终端明文 |
-| Sessions MCP 与原生 Bot。委派和记忆确认有单独边界，见第 3.10 节 | 默认让任意 Agent 往用户正在看的窗格里输入 |
+| Sessions MCP 与 Project Manager Bot。委派和记忆确认有单独边界，见第 3.10 节 | 默认让任意 Agent 往用户正在看的窗格里输入 |
 | 原生日志按需读取、Markdown/JSON 导出、脱敏诊断包、用户显式创建的 v2 备份 | 把 PTY 副本或正文索引当成第二事实源 |
 | 系统通知和应用内未读 | 商业 License 门户、团队组织和权限后台 |
 | Worktree 创建、进入、删除前展示改动；确认后清理托管目录 | 自动 Merge、Rebase、冲突解决和 PR 创建 |
@@ -115,7 +115,7 @@ AgentPort
 |   +-- Agent 适配器与角色
 |   +-- 外观、归档、备份、设备与手机配对
 +-- 诊断中心
-+-- 原生 Bot 工作台
++-- Bot 面板（Project Manager）
 ```
 
 高频操作仍在左侧“项目—任务”树，右侧保持终端。工作区可以分屏，Git Center 和项目文档从顶栏打开，不把界面变成通用 IDE，也不加一层聊天包装。检查信息用抽屉，避免常驻第三栏压缩 TUI。
@@ -624,13 +624,13 @@ SSH Bridge 是可选入口。随包二进制包括 `agentport-host`、`agentport
 
 明确不做：厂商账号云、账号同步、Windows 桌面安装包，以及把任意 SSH 主机或容器当成桌面产品的运行环境。
 
-### 第 3.10 节 Sessions MCP 与原生 Bot
+### 第 3.10 节 Sessions MCP 与 Project Manager Bot
 
 `agentport-mcp` 用 stdio 暴露和界面同一套 Host：创建出来的 Session 仍是独立进程、同一条状态置信度和同一套进程组清理。它默认最多再委派 2 层，每个 MCP 进程同时最多 16 个仍在运行或创建中的 Session。它只能看见自己创建的 Session，看不见用户亲手打开的窗格。
 
 界面里新建 Session 默认沿用 CLI 原生审批。MCP 委派默认使用各适配器已经验证过的完全权限模式，因为无人值守的子任务停在审批上就无法继续；需要保留审批时必须显式传入 native。Pi、Amp 和 Generic Shell 没有这套权限模式，回执仍是 native。标题栏对放宽后的 Session 显示警示。
 
-原生 Bot 使用本机安装的 easy-pi，不是容器，也不是 Apple Container。文件系统和 Shell 工具使用本机用户权限。`create_bot` 只接受 easy-pi。记忆要在桌面确认后才会进入后续召回；Soul、技能和 MCP 的选择按 Bot 单独保存，细节见 `docs/mcp.md` 与 `docs/bot-teams.md`。Bot 不会因此获得改写其他项目或自动合并的权限。
+`create_bot` 只能由用户自己的 Agent 调用。它创建一个普通 Session，再加上一份控制记录。管理 Agent 不限于 easy-pi；工具说明里的例子包括 Claude Code、Codex、Kimi Code、Pi 和 easy-pi。身份、任务和记忆写在数据目录的 `mcp/bots.json`，不进主 Session 表。记忆候选要在桌面确认后才成为已确认事实，Bot 不能自己晋升。写任务默认放进独立 Worktree。细节见 `docs/mcp.md`。
 
 ## 第四章：超越竞品的差异化功能
 
@@ -857,7 +857,7 @@ macOS / Ubuntu 启动
 
 技术依据：Tauri 官方声明可由单代码库构建 Linux 与 macOS 应用，并列出了 Ubuntu/WebKitGTK 与 macOS 的前置条件：Tauri 官方站 <https://tauri.app/>、前置要求 <https://v2.tauri.app/start/prerequisites/>。xterm.js 官方定位为可连接 PTY 的终端前端，并支持 CJK、Emoji、IME 和可选 WebGL：<https://github.com/xtermjs/xterm.js/>。
 
-最大架构风险仍是“GUI、Host、Agent 三层生命周期错位”：GUI 认为 Session 已停止但子进程仍在运行，或重连到陈旧 Socket 后把输入发给错误进程。应对方式是每次启动生成随机 Host Token，协议版本 2 的握手校验 Session ID + Token。Host 用 setsid 脱离启动它的窗口。用户点停止时，总宽限是 750 毫秒，由 SIGINT 和 SIGTERM 平分，然后 SIGKILL，并核实进程组已经消失。配置里的默认宽限另是 SIGINT 1500 毫秒、SIGTERM 2500 毫秒，只用于没有这份交互预算的停止路径。所有状态转换写入恢复账本。第二风险是 Linux Secret Service 和 WebKitGTK 的桌面环境差异：凭据后端不可用时禁用持久 Secret，渲染失败时降级 Canvas，不能改用明文 Secret。
+最大架构风险仍是“GUI、Host、Agent 三层生命周期错位”：GUI 认为 Session 已停止但子进程仍在运行，或重连到陈旧 Socket 后把输入发给错误进程。应对方式是每次启动生成随机 Host Token，协议版本 2 的握手校验 Session ID + Token。Host 用 setsid 脱离启动它的窗口。用户点停止时，桌面和手机都传入 1500 毫秒。这段时间只用于 SIGINT；随后使用配置里的 SIGTERM 宽限，默认 2500 毫秒；再 SIGKILL，并核实进程组已经消失。配置默认是 SIGINT 1500 毫秒、SIGTERM 2500 毫秒。所有状态转换写入恢复账本。第二风险是 Linux Secret Service 和 WebKitGTK 的桌面环境差异：凭据后端不可用时禁用持久 Secret，渲染失败时降级 Canvas，不能改用明文 Secret。
 
 可替换技术原则：推荐 Tauri 2 + Rust Host + xterm.js。原生日志解析器可随 Provider 格式演进，但不得以保存 PTY 副本或正文索引回退。凭据层在 macOS 必须是属主专用的 0600 文件，在 Linux 必须是 Secret Service。不可改变的是：GUI 不拥有 Session 生命周期、PTY Host 可独立存活、每个输入必须绑定唯一 Session、实时输出内存有界、Secret 原值不进 SQLite、生命周期逻辑在 macOS/Linux 共享。
 
@@ -1052,7 +1052,7 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 
 ### 已经进入当前版本、不再算作未排期
 
-- Sessions MCP，以及只支持 easy-pi 的原生 Bot。边界见第 3.10 节和 `docs/mcp.md`、`docs/bot-teams.md`。
+- Sessions MCP，以及 Project Manager Bot。边界见第 3.10 节和 `docs/mcp.md`。
 - 120 秒配对、用户自建 Relay、可选 SSH Bridge，以及桌面在多台已安装 AgentPort 的电脑之间切换。
 - macOS 应用内更新。Linux 不走这条更新通道。
 
@@ -1098,7 +1098,7 @@ v2 备份是用户明确触发的本地迁移产物，包含 SQLite 一致性快
 
 ### a) 实现顺序建议
 
-0.1.10 的桌面主循环、MCP、原生 Bot 和手机通道都已经在仓库里。后续改动沿用同一条顺序，不把界面主题放在 Host 生命周期前面：
+0.1.10 的桌面主循环、MCP、Project Manager Bot 和手机通道都已经在仓库里。后续改动沿用同一条顺序，不把界面主题放在 Host 生命周期前面：
 
 1. 先保住“Rust Session Host + PTY + 4 MiB 内存尾部 + 本地 Socket”。GUI、命令行、MCP 和手机都只是可重连客户端。
 2. 再改恢复、通知、搜索、Worktree、诊断 ZIP、数据库迁移和崩溃回归。恢复必须标明精度。
